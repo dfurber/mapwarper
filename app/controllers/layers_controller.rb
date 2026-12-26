@@ -503,171 +503,40 @@ class LayersController < ApplicationController
   end
 
 
-  require 'mapscript'
-  include Mapscript
-  def wms()
-    begin
-      @layer = Layer.find(params[:id])
+  def wms
+    @layer = Layer.find(params[:id])
+    wms_parameters = MapScriptRenderer.parameters(params)
+    return thumb if wms_parameters['REQUEST'] == 'GetLegendGraphic'
 
-      if params["REQUEST"] == "GetLegendGraphic" || params["request"] == "GetLegendGraphic"
-        thumb
-        return false
-      end
-
-      ows = Mapscript::OWSRequest.new
-
-      ok_params = Hash.new
-
-      params.each {|k,v| ok_params[k.upcase] = v }
-
-      [:request, :version, :transparency, :service, :srs, :width, :height, :bbox, :format, :srs].each do |key|
-
-        ows.setParameter(key.to_s, ok_params[key.to_s.upcase]) unless ok_params[key.to_s.upcase].nil?
-      end
-
-      ows.setParameter("VeRsIoN","1.1.1")
-      ows.setParameter("STYLES", "")
-      ows.setParameter("LAYERS", "image")
-      #ows.setParameter("COVERAGE", "image")
-
-      map = Mapscript::MapObj.new(File.join(Rails.root, '/lib/mapserver/wms.map'))
-      projfile = File.join(Rails.root, '/lib/proj')
-      map.setConfigOption("PROJ_LIB", projfile)
-      #map.setProjection("init=epsg:900913")
-      map.applyConfigOptions
-
-      # logger.info map.getProjection
-      map.setMetaData("wms_onlineresource",
-        "http://" + request.host_with_port + "/layers/wms/#{@layer.id}")
-
-      raster = Mapscript::LayerObj.new(map)
-      raster.name = "image"
-      raster.type =  Mapscript::MS_LAYER_RASTER
-      raster.addProcessing("RESAMPLE=BILINEAR")
-      raster.tileindex = @layer.tileindex_path
-      raster.tileitem = "Location"
-
-      raster.status = Mapscript::MS_ON
-      #raster.setProjection( "+init=" + str(epsg).lower() )
-      raster.dump = Mapscript::MS_TRUE
-
-      #raster.setProjection('init=epsg:4326')
-      raster.metadata.set('wcs_formats', 'GEOTIFF')
-      raster.metadata.set('wms_title', @layer.name)
-      raster.metadata.set('wms_srs', 'EPSG:4326 EPSG:3857 EPSG:4269 EPSG:900913')
-      raster.debug = Mapscript::MS_TRUE
-
-      Mapscript::msIO_installStdoutToBuffer
-      result = map.OWSDispatch(ows)
-      content_type = Mapscript::msIO_stripStdoutBufferContentType || "text/plain"
-      result_data = Mapscript::msIO_getStdoutBufferBytes
-
-      send_data result_data, :type => content_type, :disposition => "inline"
-      Mapscript::msIO_resetHandlers
-    rescue RuntimeError => e
-      @e = e
-      render :layout =>'application'
-    end
+    result = MapScriptRenderer.render(
+      parameters: wms_parameters.merge('VERSION' => '1.1.1', 'STYLES' => '', 'LAYERS' => 'image'),
+      online_resource: wms_layer_url(@layer),
+      rasters: [{ name: 'image', title: @layer.name, tileindex: @layer.tileindex_path }]
+    )
+    send_data result.body, :type => result.content_type, :disposition => 'inline'
   end
 
-
-  #TODO merge wms and wm2 into one...or use tilecache for serving layers
-  #this action lists all visible layers that have maps in them, and thus should
-  #have a tileindex and something to view.
   def wms2
-
-    @layer_name = params[:LAYERS]
-    begin
-      ows = Mapscript::OWSRequest.new
-
-      ok_params = Hash.new
-      # params.each {|k,v| k.upcase! } frozen string error
-
-      params.each {|k,v| ok_params[k.upcase] = v }
-
-      [:request, :version, :transparency, :service, :srs, :width, :height, :bbox, :format, :srs, :layers].each do |key|
-
-        ows.setParameter(key.to_s, ok_params[key.to_s.upcase]) unless ok_params[key.to_s.upcase].nil?
-      end
-
-      ows.setParameter("STYLES", "")
-      #ows.setParameter("LAYERS", "image")
-
-      map = Mapscript::MapObj.new(File.join(RAILS_ROOT, '/db/maptemplates/wms.map'))
-      projfile = File.join(RAILS_ROOT, '/lib/proj')
-      map.setConfigOption("PROJ_LIB", projfile)
-      #map.setProjection("init=epsg:900913")
-      map.applyConfigOptions
-
-      # logger.info map.getProjection
-      map.setMetaData("wms_onlineresource",
-        "http://" + request.host_with_port  + "/layers/wms2")
-      unless @layer_name
-
-        Layer.visible.each do |layer|
-          if layer.rectified_maps_count > 0
-            raster = Mapscript::LayerObj.new(map)
-            #raster.name = "layer_"+layer.id.to_s
-            raster.name = "layer_"+layer.id.to_s
-            raster.type =  Mapscript::MS_LAYER_RASTER
-            raster.tileindex = layer.tileindex_path
-            raster.tileitem = "Location"
-
-            raster.status = Mapscript::MS_ON
-            raster.dump = Mapscript::MS_TRUE
-
-            raster.metadata.set('wcs_formats', 'GEOTIFF')
-            # raster.metadata.set('wms_title', "layer "+layer.id.to_s)
-            raster.metadata.set('wms_title', layer.id.to_s + ": "+snippet(layer.name, 15))
-
-            raster.metadata.set('wms_abstract', layer.rectified_maps_count.to_s + "maps. "+
-                layer.rectified_percent.to_i.to_s + "% Complete"+
-                "[Depicts:"+layer.depicts_year.to_s+"]")
-
-            raster.metadata.set('wms_keywordlist', 'depictsYear:'+layer.depicts_year.to_s +
-                ',totalMaps:' + layer.maps.count.to_s +
-                ',numberWarpedMaps:'+ layer.rectified_maps_count.to_s +
-                ',percentComplete:'+ layer.rectified_percent.to_i.to_s +
-                ',lastUpdated:' + layer.updated_at.to_s )
-            raster.metadata.set('wms_srs', 'EPSG:4326 EPSG:4269 EPSG:900913')
-            raster.debug = Mapscript::MS_TRUE
-          end
-        end
-
-      else
-        single_layer = Layer.find(@layer_name.to_s.delete("layer_"))
-        raster = Mapscript::LayerObj.new(map)
-        raster.name = "layer_"+single_layer.id.to_s
-        raster.type =  Mapscript::MS_LAYER_RASTER
-        raster.tileindex = single_layer.tileindex_path
-        raster.tileitem = "Location"
-
-        raster.status = Mapscript::MS_ON
-        raster.dump = Mapscript::MS_TRUE
-
-        raster.metadata.set('wcs_formats', 'GEOTIFF')
-        raster.metadata.set('wms_title', single_layer.name)
-        raster.metadata.set('wms_srs', 'EPSG:4326 EPSG:4269 EPSG:900913')
-        raster.metadata.set('wms_keywordlist', 'depictsYear:'+layer.depicts_year.to_s +
-            ',totalMaps:' + layer.maps.count.to_s +
-            ',warpedMaps:'+ layer.rectified_maps_count.to_s +
-            ',percentComplete:'+ layer.rectified_percent.to_i.to_s +
-            ',lastUpdated:' + layer.updated_at.to_s )
-
-        raster.debug = Mapscript::MS_TRUE
-      end
-
-      Mapscript::msIO_installStdoutToBuffer
-      result = map.OWSDispatch(ows)
-      content_type = Mapscript::msIO_stripStdoutBufferContentType || "text/plain"
-      result_data = Mapscript::msIO_getStdoutBufferBytes
-
-      send_data result_data, :type => content_type, :disposition => "inline"
-      Mapscript::msIO_resetHandlers
-    rescue RuntimeError => e
-      @e = e
-      render :action => 'wms',:layout =>'application'
+    rasters = Layer.visible.with_maps.map do |layer|
+      {
+        name: "layer_#{layer.id}",
+        title: "#{layer.id}: #{snippet(layer.name, 15)}",
+        tileindex: layer.tileindex_path,
+        metadata: {
+          wms_abstract: "#{layer.rectified_maps_count} maps. #{layer.rectified_percent.to_i}% Complete [Depicts:#{layer.depicts_year}]",
+          wms_keywordlist: "depictsYear:#{layer.depicts_year},totalMaps:#{layer.maps_count}," \
+                           "numberWarpedMaps:#{layer.rectified_maps_count},percentComplete:#{layer.rectified_percent.to_i}," \
+                           "lastUpdated:#{layer.updated_at}"
+        }
+      }
     end
+
+    result = MapScriptRenderer.render(
+      parameters: MapScriptRenderer.parameters(params).merge('STYLES' => ''),
+      online_resource: wms2_layer_url(params[:id]),
+      rasters: rasters
+    )
+    send_data result.body, :type => result.content_type, :disposition => 'inline'
   end
 
   def tile

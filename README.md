@@ -73,7 +73,7 @@ Check out the Vagrant section lower down in the readme if you want to get starte
 
 on Ubuntu 14.04 LTS
 
-```apt-get install -y ruby ruby-dev postgresql-9.3-postgis-2.1 postgresql-server-dev-all postgresql-contrib build-essential git-core libxml2-dev libxslt1-dev imagemagick libmapserver1 gdal-bin libgdal-dev ruby-mapscript bundler nodejs```
+```apt-get install -y ruby ruby-dev postgresql-9.3-postgis-2.1 postgresql-server-dev-all postgresql-contrib build-essential git-core libxml2-dev libxslt1-dev imagemagick libmapserver1 gdal-bin libgdal-dev bundler nodejs```
 
 Due to a bug with the gdal gem, you _may_ need to disable a few flags from your ruby rbconfig.rb see https://github.com/zhm/gdal-ruby/issues/4 for more information
 
@@ -87,9 +87,25 @@ Mapwarper should work on Ubuntu 16.04 - however there are issues with the Ubuntu
 
 GDAL needs to be compiled from source to ensure the gdal_rasterize bug is fixed. It should be installed locally and can exist with the package maintainers version. Then point to this newly compiled path in the application.yml file.
 
-If rvm is being used, ruby mapscript for mapserver should be compiled from source, and then linked or installed into the path.  You can use the ubuntu package rubymapscript along with the system rub (2.3.1) without worrying about this.
+See ubuntu16_installnotes for context on the legacy installation.
 
-See ubuntu16_installnotes for some hints as to what to do. The vagrant file and provisioning scripts should be altered, ideally.
+### WMS and tile rendering
+
+Install Python 3 and MapServer's Python MapScript module (for example,
+`python3-mapscript` on supported Debian releases). The Rails process uses
+`python3` by default. Set `MAPSCRIPT_PYTHON` to the absolute path of the
+interpreter if the module is installed in a different Python environment.
+Verify that the chosen interpreter can load the module:
+
+```sh
+python3 -c 'import mapscript; print(mapscript.msGetVersion())'
+```
+
+The renderer must be able to read the same GeoTIFFs and mosaic tile indexes as
+Rails. GDAL is still required for rectification and creating indexes. With the
+test database configured and GDAL on PATH, run
+`bundle exec ruby -Itest test/integration/map_rendering_test.rb` to exercise the
+Rails routes with real raster data.
 
 ## Configuration
 
