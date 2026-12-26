@@ -8,10 +8,12 @@ class MapScriptRenderer
   OWS_PARAMETERS = %w[REQUEST VERSION TRANSPARENT TRANSPARENCY SERVICE SRS CRS WIDTH HEIGHT BBOX FORMAT LAYERS].freeze
 
   def self.parameters(params)
-    params.each_pair.each_with_object({}) do |(name, value), normalized|
+    normalized = {}
+    params.each_pair do |name, value|
       key = name.upcase
       normalized[key] = value if OWS_PARAMETERS.include?(key) && value.is_a?(String)
     end
+    normalized
   end
 
   def self.render(parameters:, online_resource:, rasters:)

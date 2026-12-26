@@ -26,7 +26,8 @@ class MapRenderingTest < ActionDispatch::IntegrationTest
     @layer = Layer.create!(name: 'Public mosaic', is_visible: true)
     @layer.maps << [@map, east_map]
     @layer.update_counts
-    assert @layer.create_tileindex
+    run_gdal('gdaltindex', '-write_absolute_path', @layer.tileindex_path,
+             @map.warped_filename, east_map.warped_filename)
     @created_files.concat(Dir[@layer.tileindex_path.sub(/\.shp\z/, '.*')])
 
     @private_layer = Layer.create!(name: 'Private mosaic', is_visible: false)

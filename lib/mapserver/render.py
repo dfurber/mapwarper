@@ -37,11 +37,19 @@ def render(payload):
 
     mapscript.msIO_installStdoutToBuffer()
     try:
-        status = map_obj.OWSDispatch(request)
+        dispatch_error = None
+        try:
+            status = map_obj.OWSDispatch(request)
+        except mapscript.MapServerError as error:
+            # Some versions raise after writing an OGC exception to the buffer.
+            dispatch_error = error
+            status = mapscript.MS_FAILURE
+
         content_type = mapscript.msIO_stripStdoutBufferContentType()
         body = mapscript.msIO_getStdoutBufferBytes()
-        # An OGC exception can have a valid XML response even when dispatch fails.
         if status == mapscript.MS_DONE or not content_type or not body:
+            if dispatch_error is not None:
+                raise dispatch_error
             raise RuntimeError("MapScript did not return an OWS response")
         return content_type, bytes(body)
     finally:
