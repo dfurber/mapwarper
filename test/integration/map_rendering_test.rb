@@ -40,7 +40,7 @@ class MapRenderingTest < ActionDispatch::IntegrationTest
   end
 
   test 'map WMS, unwarped preview, and XYZ return the requested raster' do
-    get "/maps/wms/#{@map.id}", GET_MAP
+    get "/maps/wms/#{@map.id}", GET_MAP.dup
     assert_png_pixel(WEST, 64)
 
     get "/maps/wms/#{@map.id}", GET_MAP.merge('STATUS' => 'unwarped')
@@ -55,7 +55,7 @@ class MapRenderingTest < ActionDispatch::IntegrationTest
 
   test 'mosaic WMS, XYZ, and layer aliases preserve both sheets' do
     ["/mosaics/wms/#{@layer.id}", "/layers/wms/#{@layer.id}", "/layers/#{@layer.id}/wms"].each do |url|
-      get url, GET_MAP
+      get url, GET_MAP.dup
       assert_png_pixel(WEST, 64)
       assert_png_pixel(EAST, 192)
     end
